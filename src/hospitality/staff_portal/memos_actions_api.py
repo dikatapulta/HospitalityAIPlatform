@@ -79,7 +79,7 @@ def _push(
     )
 
 
-async def _push_next(
+async def push_next(
     background: BackgroundTasks,
     staff: StaffContext,
     memo_id: uuid.UUID,
@@ -210,7 +210,8 @@ async def remind(
     """Раз в день отеля на шаг записки (§14.4); повтор — ERR-MEMO-002."""
     staff = await _actor(request)
     sent = await memos_api.remind(staff, memo_id)
-    _push(background, staff, memo_id, sent.user_ids, memos_waiting.reminder_push(sent))
+    for user_ids, body in memos_waiting.reminder_pushes(sent):
+        _push(background, staff, memo_id, user_ids, body)
     return {"ok": True}
 
 
@@ -246,5 +247,5 @@ async def complete(
         answer,
         on_step=budgets_purchase_memo.follow_step(config),
     )
-    await _push_next(background, staff, memo_id, before, status)
+    await push_next(background, staff, memo_id, before, status)
     return {"status": status.value}

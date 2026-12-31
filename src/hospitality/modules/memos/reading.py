@@ -117,6 +117,7 @@ _HIDDEN_FROM_ACKNOWLEDGER: Final[dict[str, object]] = {
     "revision_task": None,
     "revision_notes": [],
     "approvals": [],
+    "unapproved_ids": [],
     "execution": None,
 }
 
@@ -237,6 +238,9 @@ async def get_memo(staff: StaffContext, memo_id: uuid.UUID) -> MemoCard:
     fields["revision_task"] = task
     fields["revision_notes"] = notes
     fields["staged_files"] = staged
+    fields["unapproved_ids"] = [
+        row.user_id for row in card.approvals if row.signed_at is None and memo.status in APPROVABLE
+    ]
     fields["banquet"] = banquet
     fields["banquet_rejected"] = rejected
     fields["banquet_closed"] = None if closing is None else await read_closed(*closing)
@@ -424,7 +428,7 @@ async def box_summaries(
     mine = own_steps(people, user_id) if box is MemoBox.WAITING else []
     files = await attachment_counts(session, sheets) if memos else {}
     titles = await latest_titles(session, sheets)
-    asked = await _asked_approvals(session, sheets, user_id) if box is MemoBox.WAITING else {}
+    asked = await _open_requests(session, [memo.id for memo in memos if memo.status in APPROVABLE])
     return [
         MemoSummary.model_validate(
             {
@@ -437,7 +441,12 @@ async def box_summaries(
                     title=titles.get(memo.id),
                 ),
                 # Утверждающий ждёт своей кнопки с правки, а не с прихода записки на этап.
-                **({"waiting_since": asked[memo.id]} if memo.id in asked else {}),
+                **(
+                    {"waiting_since": asked[memo.id][user_id]}
+                    if box is MemoBox.WAITING and user_id in asked.get(memo.id, {})
+                    else {}
+                ),
+                "unapproved_ids": list(asked.get(memo.id, {})),
                 "attachments_count": files.get(memo.id, 0),
                 "banquet_rejected": rejected[memo.id],
                 **({} if memo.id in shown else {"execution": None}),
@@ -447,18 +456,24 @@ async def box_summaries(
     ]
 
 
-async def _asked_approvals(
-    session: AsyncSession, memo_ids: Iterable[uuid.UUID], user_id: uuid.UUID
-) -> dict[uuid.UUID, datetime]:
-    """С какого времени каждая записка ждёт подтверждения этого утверждающего."""
-    rows = await session.execute(
-        select(MemoRevisionApproval.memo_id, MemoRevisionApproval.requested_at).where(
-            MemoRevisionApproval.memo_id.in_(list(memo_ids)),
-            MemoRevisionApproval.user_id == user_id,
-            MemoRevisionApproval.signed_at.is_(None),
+async def _open_requests(
+    session: AsyncSession, memo_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, dict[uuid.UUID, datetime]]:
+    """Кто из утверждающих и с какого времени не подтвердил правку каждой записки (spec 0095
+    §5.2)."""
+    found: dict[uuid.UUID, dict[uuid.UUID, datetime]] = {}
+    if memo_ids:
+        rows = await session.scalars(
+            select(MemoRevisionApproval)
+            .where(
+                MemoRevisionApproval.memo_id.in_(memo_ids),
+                MemoRevisionApproval.signed_at.is_(None),
+            )
+            .order_by(MemoRevisionApproval.requested_at, MemoRevisionApproval.user_id)
         )
-    )
-    return {memo_id: requested_at for memo_id, requested_at in rows}
+        for row in rows:
+            found.setdefault(row.memo_id, {})[row.user_id] = row.requested_at
+    return found
 
 
 async def memo_participants(staff: StaffContext, memo_id: uuid.UUID) -> MemoParticipants:

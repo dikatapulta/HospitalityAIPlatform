@@ -14,6 +14,7 @@ from typing import Any, Final
 
 from hospitality.modules.memos import api as memos_api
 from hospitality.staff_portal import memos_deposit, memos_execution_card
+from hospitality.staff_portal import memos_revision_texts as rtexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
 from hospitality.staff_portal.memos_people import Person, row_name
@@ -54,11 +55,20 @@ def steps(
     ordered = sorted(card.signatures, key=lambda row: -1 if row.stage is None else row.stage)
     if not any(row.stage is not None for row in ordered):
         return None
+    # Утверждающий, чьей кнопки ждёт правка после его подписи (spec 0095 §5.2), — на своём последнем
+    # подписанном шаге: записка стоит и у него.
+    unapproved = {
+        row.user_id: row for row in ordered if row.user_id in card.unapproved_ids and row.signed_at
+    }
     items: list[dict[str, Any]] = []
     for row in ordered:
         name = row_name(people, row)
-        step = state(card, row)
-        mine = step == "now" and row.user_id == signer_id
+        asked = unapproved.get(row.user_id) is row
+        step = "now" if asked else state(card, row)
+        mine = step == "now" and row.user_id == signer_id and not asked
+        text = _your_turn(card) if mine else response(card, row)
+        if asked:
+            text = rtexts.PATH_APPROVE if row.user_id == viewer_id else rtexts.PATH_AWAITING
         items.append(
             {
                 "name": name,
@@ -69,8 +79,9 @@ def steps(
                     else memos_deposit.stage_title(card, row.stage)
                 ),
                 "state": step,
-                "text": _your_turn(card) if mine else response(card, row),
-                "when": format_local(row.signed_at, zone) if row.signed_at else None,
+                "text": text,
+                # Под «Ждём подтверждения» время прежней подписи читалось бы как подтверждение.
+                "when": format_local(row.signed_at, zone) if row.signed_at and not asked else None,
             }
         )
     items += [

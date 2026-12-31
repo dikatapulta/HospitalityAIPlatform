@@ -4,7 +4,8 @@
    [data-template-item] (data-key; поля по name: title, body; [data-template-delete]),
    [data-template-blank] — образец новой строки, [data-template-add], [data-templates-status].
    «Сохранить» — POST списка целиком; ответ — ключи в порядке строк. При флаге «Возврата
-   депозита» (spec 0095 §3) ниже — его карточка (_memo_deposit_settings.html), при флаге порядков
+   депозита» (spec 0095 §3) ниже — его карточка (_memo_deposit_settings.html), при флаге доработки —
+   «Кто утверждает записки» (_memo_approvers.html, §5.2 там же), при флаге порядков
    (spec 0117 §3) — «Порядки подписи»: денежная записка (_memo_route_settings.html), выплаты
    (_memo_payout_settings.html) и банкеты (_memo_banquet_settings.html), каждая при своём флаге. #}
 {% extends "layout.html" %}
@@ -42,6 +43,7 @@
   <p class="hint hint-alert" data-templates-status role="status" hidden></p>
 </form>
 {% if deposit %}{% include "_memo_deposit_settings.html" %}{% endif %}
+{% if approvers %}{% include "_memo_approvers.html" %}{% endif %}
 {% if routes %}{% include "_memo_route_settings.html" %}{% endif %}
 {% if payouts %}{% include "_memo_payout_settings.html" %}{% endif %}
 {% if banquets %}{% include "_memo_banquet_settings.html" %}{% endif %}
@@ -51,7 +53,8 @@
 <script src="/staff/static/memo_logo.js?v={{ memo_logo_js_version }}" defer></script>
 <script src="/staff/static/cabinet_mark.js?v={{ cabinet_mark_js_version }}" defer></script>
 <script src="/staff/static/memo_templates.js?v={{ memo_templates_js_version }}" defer></script>
-{% if deposit or routes or payouts %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
+{% if deposit or approvers or routes or payouts %}<script src="/staff/static/memo_people_search.js?v={{ memo_people_search_js_version }}" defer></script>{% endif %}
 {% if deposit %}<script src="/staff/static/memo_deposit_settings.js?v={{ memo_deposit_settings_js_version }}" defer></script>{% endif %}
+{% if approvers %}<script src="/staff/static/memo_approvers.js?v={{ memo_approvers_js_version }}" defer></script>{% endif %}
 {% if routes or payouts %}<script src="/staff/static/memo_route_settings.js?v={{ memo_route_settings_js_version }}" defer></script>{% endif %}
 {% endblock %}

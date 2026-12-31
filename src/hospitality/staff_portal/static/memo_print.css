@@ -46,17 +46,10 @@
 .memo-paper-row.memo-paper-hand { align-items: end; }
 .memo-paper-line { display: block; height: 9mm; border-bottom: 1px solid #000; }
 
-/* Редакции (spec 0095 §6): добавленное подчёркнуто, удалённое зачёркнуто; прежние — в конце. */
+/* Редакции (spec 0095 §6): добавленное подчёркнуто, удалённое зачёркнуто. */
 .memo-paper-text ins { text-decoration: underline; }
 .memo-paper-text del { text-decoration: line-through; }
 .memo-paper-gone { text-indent: 12.5mm; white-space: pre-wrap; }
-.memo-paper-revisions { padding: 5mm 0 0; font-size: 10pt; }
-.memo-paper-revisions h2 { padding-bottom: 1.5mm; font-size: 11pt; font-weight: 700; }
-.memo-paper-revisions h3 { padding: 2mm 0 1mm; font-size: 10pt; font-weight: 700; break-after: avoid; }
-.memo-paper-revisions p { text-indent: 12.5mm; white-space: pre-wrap; }
-.memo-paper-revisions .memo-paper-note { text-indent: 0; padding-top: 0; font-size: 8pt; }
-.memo-paper-old-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5mm 6mm; padding: 1mm 0 0; }
-.memo-paper-old-fields dt { font-weight: 700; }
 
 /* «Приложения» (spec 0077 §5.2): после текста, мельче; сумма — целиком, моноширинно. */
 .memo-paper-attachments { padding: 0 0 5mm; font-size: 10pt; line-height: 1.3; }
@@ -141,8 +134,7 @@
   .memo-paper { padding: 5mm 4mm; }
   .memo-paper-row, .memo-paper-signers .memo-paper-row, .memo-paper-acks .memo-paper-row,
   .memo-paper-executions .memo-paper-row, .memo-paper-compact .memo-paper-signers .memo-paper-row,
-  .memo-paper-decision-block .memo-paper-hand, .memo-paper-deposit, .memo-paper-decision, .memo-paper-banquet,
-  .memo-paper-old-fields {
+  .memo-paper-decision-block .memo-paper-hand, .memo-paper-deposit, .memo-paper-decision, .memo-paper-banquet {
     grid-template-columns: minmax(0, 1fr); gap: 1mm;
   }
   .memo-paper-line { width: 45mm; }

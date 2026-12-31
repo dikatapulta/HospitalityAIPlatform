@@ -38,12 +38,14 @@ logger = get_logger(module=__name__)
 
 class MemoReminder(BaseModel):
     """Кому пуш «Напоминание» и о чём: `to_author` — автору об ответе, `to_execute` —
-    бухгалтерии об исполнении, иначе — о подписи."""
+    бухгалтерии об исполнении, иначе — о подписи; из них `approver_ids` — о правке, которую
+    утверждающему подтвердить (spec 0095 §5.2)."""
 
     number: str
     to_author: bool
     to_execute: bool = False
     user_ids: list[uuid.UUID]
+    approver_ids: list[uuid.UUID] = []
 
 
 def same_hotel_day(moment: datetime, now: datetime, zone: tzinfo) -> bool:
@@ -61,13 +63,15 @@ async def remind(staff: StaffContext, memo_id: uuid.UUID) -> MemoReminder:
         memo, rows = await load_visible(session, staff, memo_id, lock=True)
         questions = (await load_questions(session, [memo.id]))[memo.id]
         targets: list[uuid.UUID] = []
+        approving: list[uuid.UUID] = []
         executing = progress(memo, (await execution_rows(session, [memo.id]))[memo.id])
         since = executing.since if executing is not None else None
         if memo.status is MemoStatus.SIGNING and memo.author_id == staff.user_id:
             waiting = [row.user_id for row in waiting_rows(rows, memo.current_stage)]
             # Утверждающий ещё не подтвердил правку после своей подписи (spec 0095 §5.2).
             asked = [row.user_id for row in await open_approvals(session, memo.id)]
-            targets = list(dict.fromkeys([*waiting, *asked]))
+            approving = [user_id for user_id in asked if user_id not in waiting]
+            targets = [*waiting, *approving]
         elif memo.status is MemoStatus.QUESTION:
             asker = max(
                 (q for q in questions if q.answered_at is None),
@@ -98,4 +102,5 @@ async def remind(staff: StaffContext, memo_id: uuid.UUID) -> MemoReminder:
         to_author=to_author,
         to_execute=memo.status is MemoStatus.APPROVED,
         user_ids=targets,
+        approver_ids=approving,
     )

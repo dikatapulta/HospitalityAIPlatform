@@ -1,0 +1,46 @@
+{# Карточка «Кто утверждает записки» на «Шаблонах записок» (spec 0095 §5.2, #1957) — менеджеру, при
+   флаге доработки у отеля. Контекст approvers — memos_approvers.settings_context. Контракт
+   селекторов static/memo_approvers.js: [data-approvers] (data-api, data-max, data-msg-*), галочки
+   [data-approver] с поиском (контракт [data-people-*] — шапка static/memo_people_search.js),
+   [data-approvers-none], пароль того, кто сохраняет, — input[name=password], [data-approvers-status]. #}
+<form class="card memo-block form memo-templates memo-deposit-settings" novalidate data-approvers
+      data-api="{{ approvers.api }}" data-max="{{ approvers.max }}"
+      {% for key, text in approvers.messages.items() %}data-msg-{{ key }}="{{ text }}" {% endfor %}>
+  <h2 class="memo-title">{{ approvers.texts.title }}</h2>
+  <p>{{ approvers.texts.intro }}</p>
+  <p class="hint" data-approvers-none{% if not approvers.empty %} hidden{% endif %}>{{ approvers.texts.none }}</p>
+  <div class="memo-people" data-people-search>
+    <span class="label">{{ approvers.texts.people }}</span>
+    <div class="chips chips-wrap memo-picked" data-people-chips data-remove="{{ approvers.picker.remove }}" data-required=""></div>
+    <details class="memo-recipients">
+      <summary>{{ approvers.picker.pick }}</summary>
+      <input type="search" class="memo-people-search" data-people-search-input
+             placeholder="{{ approvers.picker.search }}" aria-label="{{ approvers.picker.search }}" autocomplete="off">
+      <p class="hint" data-people-search-note data-all="{{ approvers.picker.all }}"
+         data-found="{{ approvers.picker.found }}" role="status">{{ approvers.picker.all }}</p>
+      <fieldset class="memo-signers" data-people-group>
+        {% for person in approvers.people %}
+        <label class="memo-signer" data-person data-search="{{ person.search }}">
+          <input type="checkbox" value="{{ person.id }}" data-approver{% if person.checked %} checked{% endif %}>
+          <span class="memo-signer-text">
+            <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
+            {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+          </span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <div class="memo-people-empty" data-people-search-empty hidden>
+        <strong>{{ approvers.picker.none }}</strong>
+        <p class="hint">{{ approvers.picker.none_hint }}</p>
+      </div>
+    </details>
+  </div>
+  <p class="hint">{{ approvers.texts.note }}</p>
+  <label>{{ approvers.texts.password }}
+    <input name="password" type="password" autocomplete="current-password">
+  </label>
+  <div class="request-actions">
+    <button type="submit" class="btn btn-primary">{{ approvers.texts.save }}</button>
+  </div>
+  <p class="hint hint-alert" data-approvers-status role="status" hidden></p>
+</form>

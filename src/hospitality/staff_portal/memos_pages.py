@@ -300,15 +300,18 @@ async def explanation_supplement(
     response_class=HTMLResponse,
     include_in_schema=False,
 )
-async def memo_print(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> Response:
-    """Страница печати отправленной записи — участнику; черновик и чужая — 404. Открытие
+async def memo_print(
+    request: Request, tenant_slug: str, memo_id: uuid.UUID, edition: int | None = None
+) -> Response:
+    """Страница печати отправленной записи — участнику; черновик и чужая — 404; `?edition=k` — лист
+    прежней редакции с подписями под ней (spec 0095 §5.2). Открытие
     пишет строку журнала просмотров (модуль), как карточка."""
     del tenant_slug
     result = await pages.page_context(request, memos.any_role)
     if isinstance(result, Response):
         return result
     config = await memos.require_section(result)
-    context = await memos_print.print_context(result, memo_id, config)
+    context = await memos_print.print_context(result, memo_id, config, edition)
     page = await _page_with_signatures(result, "memo_print.html", context)
     if context["files"]:  # листы приложений — картинки, которые собрал скрипт страницы
         page.headers["Content-Security-Policy"] = browser.SIGNATURE_AND_FILES_PAGE_CSP
@@ -327,7 +330,7 @@ async def memo_card(request: Request, tenant_slug: str, memo_id: uuid.UUID) -> R
     if isinstance(result, Response):
         return result
     config = await memos.require_section(result)
-    card = await memos_card.card_context(result, memo_id, config.tzinfo)
+    card = await memos_card.card_context(result, memo_id, config)
     beside = await memos_list.beside_card(result, memo_id, config.tzinfo, request.query_params)
     strip = await budgets_purchase_memo.card_strip(
         result, config, memo_id, is_signer=card["is_signer"], can_sign=card["actions"]["sign"]

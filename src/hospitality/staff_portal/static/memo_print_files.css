@@ -23,6 +23,9 @@
   .memo-file-sheet { padding: 5mm 4mm; }
 }
 
+/* Лист прежней редакции (spec 0095 §5.2) — в той же стопке, со своей страницы. */
+.memo-file-set .memo-paper { margin-top: 16px; }
+
 /* Каждый лист — своя страница, изображение целиком и без обрезки. Высоты — с запасом: внизу
  * стоят номер записки и «Стр. N из M», а у принтера поля бывают больше.
  * Альбомный лист печатается альбомной страницей только в Chromium 131+ (класс memo-paged):
@@ -40,6 +43,7 @@
     max-width: none; margin: 0; padding: 8mm 10mm 0 15mm; border: 0;
     break-before: page; break-inside: avoid;
   }
+  .memo-file-set .memo-paper { margin-top: 0; break-before: page; }
   .memo-file-image { max-height: 250mm; }
   .memo-with-files.memo-paged .memo-paper-running, .memo-file-only .memo-paper-running { display: none; }
   /* Нижнее поле листа здесь — у страницы: своё, не влезшее, дало бы пустую страницу. */

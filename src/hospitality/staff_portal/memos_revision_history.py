@@ -1,7 +1,9 @@
-"""Редакции записки на карточке и печатном листе (spec 0095 §6, §8; PR 4б серии #1397, #1957):
-текст последней редакции с выделенными изменениями против предыдущей, строка о ней, «Прежние
-редакции» целиком и «ред. k» у каждой подписи. В архиве прежняя редакция — приложение: свой лист
-с подписями, поставленными под ней (§5.2, `edition_card`).
+"""Редакции записки на карточке и печатном листе (spec 0095 §5.2, §6, §8; #1397, #1957):
+последняя редакция с выделенными изменениями — заголовок и текст по словам, поля, файлы, — строка
+о ней, «Прежние редакции» и «ред. k» у каждой подписи. На карточке изменения — с той редакции, под
+которой стоит подпись вошедшего (`base_edition`): утверждающему и подписавшим раньше видно всё, что
+сделали после них, а не только последнюю правку. На печати и в архиве прежняя редакция — приложение:
+свой лист с подписями, поставленными под ней (`edition_card`).
 
 Подпись под ранней редакцией не выглядит согласием с поздней (юрпозиция §7): у каждой строки
 листа — номер её редакции, внизу листа — строка об этом. «Что исправить» — переписка доработки
@@ -16,12 +18,13 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from hospitality.modules.memos import api as memos_api
+from hospitality.platform.staff_auth import StaffContext
 from hospitality.platform.staff_confirm import ConfirmationMethod
-from hospitality.staff_portal import memos_deposit, memos_diff
+from hospitality.staff_portal import memos_acks, memos_attachments, memos_deposit, memos_diff
 from hospitality.staff_portal import memos_revision_texts as rtexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.checkin import format_local
-from hospitality.staff_portal.memos import confirmation_line, confirmation_parts
+from hospitality.staff_portal.memos import card_href, confirmation_line, confirmation_parts
 from hospitality.staff_portal.memos_people import Person, participant_name, person_name
 
 
@@ -30,14 +33,7 @@ def has_revisions(card: memos_api.MemoCard) -> bool:
     return len(card.revisions) > 1
 
 
-def row_tag(card: memos_api.MemoCard, row: memos_api.SignatureRead) -> str | None:
-    """«ред. k» у ответившей строки листа записки с редакциями; без редакций — None."""
-    if not has_revisions(card) or row.signed_at is None:
-        return None
-    return rtexts.ROW_TAG.format(number=row.revision)
-
-
-def approval_tags(
+def _approval_tags(
     card: memos_api.MemoCard, row: memos_api.SignatureRead, zone: tzinfo
 ) -> list[str]:
     """Что сказал утверждающий о правках после своей подписи — у его последней подписанной строки
@@ -54,6 +50,14 @@ def approval_tags(
         for item in card.approvals
         if item.user_id == row.user_id
     ]
+
+
+def row_tags(card: memos_api.MemoCard, row: memos_api.SignatureRead, zone: tzinfo) -> list[str]:
+    """«ред. k» у ответившей строки листа записки с редакциями и ответ утверждающего о правках
+    после неё; без редакций — пусто."""
+    if not has_revisions(card) or row.signed_at is None:
+        return []
+    return [rtexts.ROW_TAG.format(number=row.revision), *_approval_tags(card, row, zone)]
 
 
 def _editor(people: dict[uuid.UUID, Person], revision: memos_api.MemoRevisionRead) -> str:
@@ -80,7 +84,7 @@ def revision_line(
     return line
 
 
-def _method(revision: memos_api.MemoRevisionRead, zone: tzinfo) -> str:
+def revision_method(revision: memos_api.MemoRevisionRead, zone: tzinfo) -> str:
     """Способ подтверждения правившего с оговорками — как у строки листа; у редакции 1 —
     пусто: её подтверждение — строка автора в листе."""
     if revision.method is None or revision.edited_at is None:
@@ -121,50 +125,135 @@ def field_changes(
     ]
 
 
+def _confirmed_numbers(card: memos_api.MemoCard, user_id: uuid.UUID) -> list[int]:
+    """Под какими редакциями стоит его имя: подписи, подтверждения правок и свои правки."""
+    return [
+        *(r.revision for r in card.signatures if r.user_id == user_id and r.signed_at is not None),
+        *(a.revision for a in card.approvals if a.user_id == user_id and a.signed_at is not None),
+        *(e.number for e in card.revisions[1:] if e.editor_id == user_id),
+    ]
+
+
+def base_edition(card: memos_api.MemoCard, user_id: uuid.UUID) -> memos_api.MemoRevisionRead:
+    """С какой редакцией сравнивать последнюю для вошедшего: с последней, что он подтвердил;
+    поручившему — с той, какую он отдал на доработку, хоть бы её правили трое; остальным — с
+    предыдущей."""
+    earlier = card.revisions[:-1]
+    seen = max(_confirmed_numbers(card, user_id), default=card.revision)
+    if seen >= card.revision:
+        seen = card.revision - 1
+        for revision in reversed(card.revisions[1:]):
+            if revision.assigned_by_id != user_id:
+                break
+            seen = revision.number - 1
+    return next((item for item in reversed(earlier) if item.number <= seen), earlier[0])
+
+
+def changed_notice(card: memos_api.MemoCard, user_id: uuid.UUID) -> str | None:
+    """«В записку … внесены изменения. Ваша подпись осталась под …» — подписавшему раньше, кроме
+    утверждающего, которого ещё ждут: у него своя просьба (`memos_revisions.approval_block`)."""
+    signed = [r.revision for r in card.signatures if r.user_id == user_id and r.signed_at]
+    if (
+        not signed
+        or user_id in card.unapproved_ids
+        or max(_confirmed_numbers(card, user_id)) >= card.revision
+    ):
+        return None
+    return f"{rtexts.changed_after(card.number, max(signed))}."
+
+
+def _edition_name(revision: memos_api.MemoRevisionRead, zone: tzinfo) -> str:
+    """«Первая редакция от 31.12.2026, с подписями» — строка «Приложений» (§5.2)."""
+    day = format_local(revision.edited_at, zone)[:10] if revision.edited_at is not None else ""
+    name = rtexts.FIRST_EDITION if revision.number == 1 else rtexts.NEXT_EDITION
+    return name.format(number=revision.number, day=day)
+
+
+def _edition_href(staff: StaffContext, card: memos_api.MemoCard, number: int) -> str | None:
+    """Лист редакции с подписями — страницей печати; ознакомляемому печати нет (§13.4)."""
+    if not memos_acks.can_print(staff, card):
+        return None
+    return f"{card_href(staff, card.id)}/print?edition={number}"
+
+
 def _previous(
-    card: memos_api.MemoCard,
-    people: dict[uuid.UUID, Person],
-    zone: tzinfo,
-    *,
-    with_notes: bool,
+    staff: StaffContext, card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> list[dict[str, Any]]:
-    """Прежние редакции целиком, от поздней к ранней."""
+    """Прежние редакции целиком, от поздней к ранней; файлы — ссылками."""
     return [
         {
             "number": revision.number,
             "line": revision_line(card, revision, people, zone),
-            "method": _method(revision, zone),
-            "note": (
-                rtexts.TASK_NOTE.format(note=revision.note)
-                if with_notes and revision.note
-                else None
-            ),
+            "method": revision_method(revision, zone),
+            "note": rtexts.TASK_NOTE.format(note=revision.note) if revision.note else None,
+            "title": revision.title if revision.title != card.title else None,
             "paragraphs": memos_diff.lines(revision.body),
             "fields": _fields(revision.deposit),
+            "files": [
+                memos_attachments.card_row(staff, card, file) for file in revision.attachments
+            ],
+            "href": _edition_href(staff, card, revision.number),
         }
         for revision in reversed(card.revisions[:-1])
     ]
 
 
 def card_block(
-    card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
+    staff: StaffContext, card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> dict[str, Any] | None:
-    """Карточка: текст последней редакции с изменениями, поля с прежними значениями, строка
-    о редакции и «Прежние редакции»; без редакций — None."""
+    """Карточка: последняя редакция с изменениями, строка о ней и «Прежние редакции»; без
+    редакций — None."""
     if not has_revisions(card):
         return None
-    latest, previous = card.revisions[-1], card.revisions[-2]
+    latest, base = card.revisions[-1], base_edition(card, staff.user_id)
     return {
         "number": latest.number,
+        "notice": changed_notice(card, staff.user_id),
         "line": revision_line(card, latest, people, zone),
-        "method": _method(latest, zone),
+        "method": revision_method(latest, zone),
         "note": rtexts.TASK_NOTE.format(note=latest.note) if latest.note else None,
-        "diff_hint": rtexts.DIFF_HINT.format(number=previous.number),
-        "paragraphs": memos_diff.paragraphs(previous.body, latest.body),
-        "fields": field_changes(previous.deposit, latest.deposit),
+        "diff_hint": rtexts.DIFF_HINT.format(number=base.number),
+        "title_label": rtexts.TITLE_CHANGED,
+        "title": (
+            [{"gone": False, "parts": memos_diff.words(base.title, latest.title)}]
+            if base.title != latest.title
+            else None
+        ),
+        "paragraphs": memos_diff.paragraphs(base.body, latest.body),
+        "fields": field_changes(base.deposit, latest.deposit),
         "previous_title": rtexts.PREVIOUS,
-        "previous": _previous(card, people, zone, with_notes=True),
+        "previous": _previous(staff, card, people, zone),
+        "open_label": rtexts.EDITION_OPEN,
     }
+
+
+def card_files(
+    staff: StaffContext, card: memos_api.MemoCard, zone: tzinfo
+) -> dict[str, Any] | None:
+    """«Вложения» карточки: файлы последней редакции, что из них добавили и убрали с редакции
+    вошедшего, и прежние редакции — приложениями сами (§5.2)."""
+    if not has_revisions(card):
+        return memos_attachments.card_block(staff, card)
+    base = base_edition(card, staff.user_id)
+    before = {file.id for file in base.attachments}
+    now = {file.id for file in card.attachments}
+    return memos_attachments.card_block(
+        staff,
+        card,
+        tags={file_id: rtexts.FILE_ADDED for file_id in now - before},
+        gone=[
+            {**memos_attachments.card_row(staff, card, file), "gone": rtexts.FILE_REMOVED}
+            for file in base.attachments
+            if file.id not in now
+        ],
+        editions=[
+            {
+                "name": _edition_name(revision, zone),
+                "href": _edition_href(staff, card, revision.number),
+            }
+            for revision in card.revisions[:-1]
+        ],
+    )
 
 
 def edition_card(card: memos_api.MemoCard, number: int) -> memos_api.MemoCard:
@@ -194,32 +283,27 @@ def edition_card(card: memos_api.MemoCard, number: int) -> memos_api.MemoCard:
 
 def attached_editions(card: memos_api.MemoCard, zone: tzinfo) -> list[dict[str, Any]]:
     """Прежние редакции строками «Приложений» — после файлов, по порядку (§5.2)."""
-    lines = []
-    for place, revision in enumerate(card.revisions[:-1], start=len(card.attachments) + 1):
-        day = format_local(revision.edited_at, zone)[:10] if revision.edited_at is not None else ""
-        name = rtexts.FIRST_EDITION if revision.number == 1 else rtexts.NEXT_EDITION
-        lines.append({"position": place, "name": name.format(number=revision.number, day=day)})
-    return lines
+    return [
+        {"position": place, "number": revision.number, "name": _edition_name(revision, zone)}
+        for place, revision in enumerate(card.revisions[:-1], start=len(card.attachments) + 1)
+    ]
 
 
 def paper_block(
-    card: memos_api.MemoCard,
-    people: dict[uuid.UUID, Person],
-    zone: tzinfo,
-    *,
-    with_previous: bool,
+    card: memos_api.MemoCard, people: dict[uuid.UUID, Person], zone: tzinfo
 ) -> dict[str, Any] | None:
-    """Лист печати и архива: изменения в тексте, строка о редакции, «ПРЕЖНИЕ РЕДАКЦИИ» (в архиве они
-    приложены своими листами — `with_previous` False) и строка внизу листа. «Что исправить» на
-    бумагу не идёт — это переписка доработки."""
+    """Лист печати и архива: изменения в тексте, кто, когда и по чьему поручению внёс каждую
+    редакцию (положение о записках, пункт о редакциях), и строка внизу листа; прежние редакции
+    приложены своими листами (`edition_card`). «Что исправить» на бумагу не идёт — это
+    переписка доработки."""
     if not has_revisions(card):
         return None
     latest, previous = card.revisions[-1], card.revisions[-2]
     return {
-        "line": revision_line(card, latest, people, zone),
+        "line": ". ".join(
+            revision_line(card, revision, people, zone) for revision in reversed(card.revisions[1:])
+        ),
         "diff_hint": rtexts.DIFF_HINT.format(number=previous.number),
         "paragraphs": memos_diff.paragraphs(previous.body, latest.body),
-        "previous_title": rtexts.PREVIOUS_PAPER,
-        "previous": _previous(card, people, zone, with_notes=False) if with_previous else [],
         "tail": rtexts.PAPER_TAIL,
     }

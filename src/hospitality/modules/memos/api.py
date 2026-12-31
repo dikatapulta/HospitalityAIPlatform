@@ -43,6 +43,7 @@ from hospitality.modules.memos.assignments import (
 )
 from hospitality.modules.memos.attachment_schemas import (
     MAX_ATTACHMENTS,
+    MAX_REVISION_FILES,
     UNSENT_MAX_BYTES,
     AttachedFile,
     MemoAttachmentRead,
@@ -208,6 +209,7 @@ from hospitality.modules.memos.revision_schemas import (
 from hospitality.modules.memos.revision_tasks import (
     add_revision_note,
     assign_revision,
+    only_author_revises,
     recall_revision,
     skip_revision,
 )
@@ -294,6 +296,7 @@ __all__ = [
     "COMPLETED_STATUSES",
     "FREE_FORM_TEMPLATE",
     "MAX_ATTACHMENTS",
+    "MAX_REVISION_FILES",
     "ERR_MEMO_NOT_FOUND",
     "ERR_MEMO_NO_SIGNATURE_SAMPLE",
     "ERR_MEMO_WRONG_STATE",
@@ -437,6 +440,7 @@ __all__ = [
     "check_revision_file",
     "complete_revision",
     "complete_revision_approval",
+    "only_author_revises",
     "recall_revision",
     "remove_revision_file",
     "skip_revision",

@@ -1,0 +1,60 @@
+{# Окно «На доработку» (spec 0095 §5.2, #1957; слова — показаны основателю 31.12): «Кому» · «Что
+   исправить» · «Отправить». Контекст assign — memos_revisions._assign_form: люди группами, автор
+   первым. Контракт селекторов static/memo_revision.js: [data-rework-open] (кнопка панели, без флага
+   отеля — под текстом) открывает окно [data-rework] нативным showModal, [data-rework-close] закрывает; [data-revision-assign]
+   (data-max, data-msg-*) — форма: люди поиском (контракт [data-people-*] — шапка
+   static/memo_people_search.js), галочки [data-revision-person] (data-name), цепочка по порядку
+   выбора в [data-revision-chain] из <template data-revision-step>; [data-revision-status] — ошибка. #}
+<dialog class="app-dialog memo-confirm memo-rework" data-rework aria-labelledby="memo-rework-title">
+  <form class="app-window-form" novalidate data-revision-assign data-max="{{ assign.max }}" data-msg-pick="{{ revision.messages.pick }}"
+        data-msg-notes="{{ revision.messages.notes }}" data-msg-members="{{ revision.messages.members }}" data-msg-author="{{ revision.messages.author_revises }}">
+    <div class="app-window-head">
+      <h2 class="app-window-title" id="memo-rework-title">{{ assign.title }}</h2>
+    </div>
+    <div class="app-window-body">
+      <p class="hint">{{ assign.wait_hint }}</p>
+      <div class="memo-people" data-people-search>
+        <span class="label">{{ assign.to_whom }}</span>
+        <input type="search" class="memo-people-search" data-people-search-input
+               placeholder="{{ assign.picker.search }}" aria-label="{{ assign.picker.search }}" autocomplete="off">
+        <p class="hint" data-people-search-note data-all="" data-found="{{ assign.picker.found }}" role="status" hidden></p>
+        <div class="memo-rework-people">
+          {% for group in assign.groups %}
+          <fieldset class="memo-signers" data-people-group>
+            <legend class="memo-stage">{{ group.title }}</legend>
+            {% for person in group.people %}
+            <label class="memo-signer" data-person data-search="{{ person.search }}">
+              <input type="checkbox" value="{{ person.id }}" data-revision-person data-name="{{ person.name }}">
+              <span class="memo-signer-text">
+                <span class="memo-signer-main"><span data-person-main>{{ person.main }}</span></span>
+                {%- if person.sub %}<small class="memo-signer-sub" data-person-sub>{{ person.sub }}</small>{% endif %}
+              </span>
+            </label>
+            {% endfor %}
+          </fieldset>
+          {% endfor %}
+          <div class="memo-people-empty" data-people-search-empty hidden>
+            <strong>{{ assign.picker.none }}</strong>
+            <p class="hint">{{ assign.picker.none_hint }}</p>
+          </div>
+        </div>
+        <p class="hint">{{ assign.order_hint }}</p>
+      </div>
+      <ol class="memo-chain" data-revision-chain></ol>
+      <template data-revision-step>
+        <li class="memo-chain-step">
+          <b data-step-name></b>
+          <label class="memo-chain-label">{{ assign.note_label }}
+            <textarea name="note" rows="2" maxlength="{{ assign.note_max }}" required></textarea>
+          </label>
+          <button type="button" class="btn btn-ghost" data-step-remove>{{ assign.picker.remove }}</button>
+        </li>
+      </template>
+      <p class="hint hint-alert" data-revision-status role="status" hidden></p>
+    </div>
+    <div class="app-window-foot">
+      <button type="button" class="btn btn-ghost" data-rework-close>{{ assign.cancel }}</button>
+      <button type="submit" class="btn btn-primary">{{ assign.button }}</button>
+    </div>
+  </form>
+</dialog>

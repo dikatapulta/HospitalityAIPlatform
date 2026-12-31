@@ -148,7 +148,7 @@ def sheet_groups(
                     "response": response_text(card, row),
                     "remark": row.comment,
                     "method": method_line(row, zone),
-                    "revision": memos_revision_history.row_tag(card, row),
+                    "revision": "; ".join(memos_revision_history.row_tags(card, row, zone)),
                     "sample": sample_view(row.sample.drawing) if row.sample else None,
                 }
                 for row in rows
@@ -229,9 +229,11 @@ def _open_question(
     }
 
 
-async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) -> dict[str, Any]:
+async def card_context(
+    staff: StaffContext, memo_id: uuid.UUID, config: TenantConfig
+) -> dict[str, Any]:
     """Карточка записи участнику (§5): текст, ход по этапам, вопросы, просмотры."""
-    card = await memos_api.get_memo(staff, memo_id)
+    card, zone = await memos_api.get_memo(staff, memo_id), config.tzinfo
     people = await directory(staff)
     views = sorted(card.views, key=lambda view: view.viewed_at, reverse=True)
     path = base_path(staff.tenant_slug)
@@ -240,9 +242,24 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
     reminder = memos_waiting.reminder(staff, card, people, zone, utc_now())
     actions = _actions(staff, card)
     deposit = memos_deposit.card_block(staff, card, people, zone, can_sign=actions["sign"])
-    revision = memos_revisions.card_block(staff, card, people, zone, can_sign=actions["sign"])
+    # Доработка (spec 0095 §5–§5.2): формы и цепочка, слова панели, «Подтвердить» утверждающего.
+    revision = memos_revisions.card_block(
+        staff,
+        config,
+        card,
+        people,
+        can_sign=actions["sign"],
+        purchase=await budgets_purchase_memo.is_purchase(card),
+    )
+    words = memos_revisions.dock_words(revision, config)
+    confirm = confirm_context(staff)
+    if words is not None:
+        confirm["confirm_messages"] = {
+            **confirm["confirm_messages"],
+            "comment_required": words["comment_required"],
+        }
     return {
-        **confirm_context(staff),
+        **confirm,
         **await memos_explanations.card_extras(staff, card, zone),
         "memo_id": str(card.id),
         "kind": texts.KIND[card.kind],
@@ -257,7 +274,9 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         "author": author,
         "deposit": deposit,
         "revision": revision,
-        "history": memos_revision_history.card_block(card, people, zone),
+        "dock_words": words,
+        "approval": memos_revisions.approval_block(staff, card, can_sign=actions["sign"]),
+        "history": memos_revision_history.card_block(staff, card, people, zone),
         "addressee": to_whom(card, people),
         "sent": format_local(card.sent_at, zone) if card.sent_at else None,
         "based_on": (
@@ -271,7 +290,7 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
         ),
         "content_changed": not card.content_intact,
         "content_changed_text": memos_attachments.content_changed_text(card),
-        "attachments": memos_attachments.card_block(staff, card),
+        "attachments": memos_revision_history.card_files(staff, card, zone),
         "path": memos_path.steps(
             card,
             people,
@@ -324,11 +343,11 @@ async def card_context(staff: StaffContext, memo_id: uuid.UUID, zone: tzinfo) ->
             "question": texts.ACTION_QUESTION,
             "return": texts.ACTION_RETURN,
             "reject": texts.ACTION_REJECT,
-            "comment": texts.COMMENT_LABEL,
+            "comment": words["comment"] if words else texts.COMMENT_LABEL,
             "answer_label": texts.ANSWER_LABEL,
             "answer_button": texts.ANSWER_BUTTON,
         },
-        "decision_hint": texts.DECISION_HINT,
+        "decision_hint": words["decision_hint"] if words else texts.DECISION_HINT,
         "decision_hint_title": texts.DECISION_HINT_TITLE,
         "comment_placeholder": texts.COMMENT_PLACEHOLDER,
         "edit_href": f"{path}/{card.id}/edit",

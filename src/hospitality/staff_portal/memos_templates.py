@@ -30,7 +30,12 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.db import session_scope
 from hospitality.shared.logging import get_logger
 from hospitality.shared.tenancy import tenant_context
-from hospitality.staff_portal import memos, memos_deposit_settings, memos_route_settings
+from hospitality.staff_portal import (
+    memos,
+    memos_approvers,
+    memos_deposit_settings,
+    memos_route_settings,
+)
 from hospitality.staff_portal import memos_texts as texts
 
 logger = get_logger(module=__name__)
@@ -64,11 +69,13 @@ class TemplatesInput(BaseModel):
 
 async def page_context(staff: StaffContext, config: TenantConfig) -> dict[str, Any]:
     """Контекст `memo_templates.html`; при флаге шаблона — ещё карточка «Возврат депозита»
-    (`memos_deposit_settings`, spec 0095 §3), при флагах порядков — «Порядки подписи»
+    (`memos_deposit_settings`, spec 0095 §3), при флаге доработки — «Кто утверждает записки»
+    (`memos_approvers`, §5.2 там же), при флагах порядков — «Порядки подписи»
     денежной записки, выплат и банкетов (`memos_route_settings`, spec 0117 §3)."""
     return {
         **await memos.tabs_context(staff, "templates"),
         "deposit": await memos_deposit_settings.settings_context(staff, config),
+        "approvers": await memos_approvers.settings_context(staff, config),
         "routes": await memos_route_settings.settings_context(staff, config),
         "payouts": await memos_route_settings.payout_context(staff, config),
         "banquets": await memos_route_settings.banquet_context(staff, config),

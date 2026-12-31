@@ -100,7 +100,7 @@ async def test_signature_stays_with_its_revision_and_the_chain_holds(hotel: Hote
     later = _fields(cancel=date(2026, 12, 17))  # за 3 дня — удержать 100 %
     saved = await revise(hotel, b, memo_id, base=1, fields=later, device=keys[b.user_id])
     assert (saved.number, saved.handed_to_id, saved.submitted_to_id) == (2, None, None)
-    assert set(saved.signed_before_ids) == {hotel.author.user_id, a.user_id}
+    assert saved.signed_before == {hotel.author.user_id: 1, a.user_id: 1}
 
     card = await _card(hotel, hotel.author, memo_id)
     assert (card.status, card.current_stage, card.revision, card.body) == (
@@ -187,7 +187,7 @@ async def test_chain_hands_on_and_the_last_submits(hotel: Hotel) -> None:
 
     handed = await revise(hotel, b, memo_id, base=1)
     assert (handed.number, handed.handed_to_id, handed.submitted_to_id) == (2, out.user_id, None)
-    assert handed.signed_before_ids == [hotel.author.user_id]
+    assert handed.signed_before == {hotel.author.user_id: 1}
     card = await _card(hotel, out, memo_id)
     assert card.status is Status.REVISING and card.revision_task is not None
     assert card.revision_task.editor_id == out.user_id

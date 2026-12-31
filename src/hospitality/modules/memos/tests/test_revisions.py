@@ -72,7 +72,7 @@ async def test_founder_path_signatures_stay_and_the_memo_goes_on(hotel: Hotel) -
         device=hotel.author_device,
     )
     assert (saved.number, saved.handed_to_id, saved.submitted_to_id) == (2, None, b.user_id)
-    assert saved.signed_before_ids == [a.user_id] and saved.approver_ids == []
+    assert saved.signed_before == {a.user_id: 1} and saved.approver_ids == []
 
     shown = await card(hotel, b, memo_id)
     assert (shown.status, shown.current_stage, shown.revision) == (Status.SIGNING, 2, 2)
@@ -180,6 +180,20 @@ async def test_title_and_numbers_of_ordered_memos_stay_with_their_rules(hotel: H
     assert "4400" not in shown.body and shown.revision == 2 and shown.content_intact
 
 
+async def test_earnings_go_to_rework_only_to_the_author(hotel: Hotel) -> None:
+    """В записке о выплате и банкете — кому и сколько платят (spec 0117 §9): поручить её доработку
+    можно только автору, другой сотрудник её не увидит; самому подписанту править можно."""
+    await payout.set_up(hotel, memo_revisions_enabled=True)
+    memo_id = await payout.sent(hotel)
+    signer, stranger = payout.signers(hotel)[0], hotel.signer_b
+    for people in ((stranger,), (hotel.author, stranger)):
+        call = assign(hotel, signer, memo_id, *people)
+        assert await refusal(hotel, call) == (INVALID, "author_revises")
+    assert await refusal(hotel, memos_api.get_memo(stranger, memo_id)) == (NOT_FOUND, None)
+    await assign(hotel, signer, memo_id, hotel.author)
+    assert (await card(hotel, hotel.author, memo_id)).status is Status.REVISING
+
+
 async def test_banquet_memo_keeps_its_calculation(hotel: Hotel) -> None:
     await banquet.set_up(hotel, memo_revisions_enabled=True)
     kind = banquet.SERVICE
@@ -192,6 +206,8 @@ async def test_banquet_memo_keeps_its_calculation(hotel: Hotel) -> None:
     assert shown.banquet == before.banquet and shown.content_intact
     # Мероприятие отменили, пока записка на доработке: она закрывается вместе с ним.
     other = next(other for other in memos if other is not kind)
+    call = assign(hotel, banquet.first_signer(hotel, other), memos[other], hotel.outsider)
+    assert await refusal(hotel, call) == (INVALID, "author_revises")
     await assign(hotel, banquet.first_signer(hotel, other), memos[other], hotel.author)
     await banquet.close(hotel, memos[kind], banquet.CANCEL)
     closed = await card(hotel, hotel.author, memos[other])

@@ -20,6 +20,7 @@ from httpx import AsyncClient
 from hospitality.platform.models import StaffRole
 from hospitality.platform.staff_team import deactivate_member
 from hospitality.staff_portal import memos_revision_texts as rtexts
+from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.tests.conftest import PortalHotel
 from hospitality.staff_portal.tests.test_memos_deposit_screens import (
     FIELDS,
@@ -132,6 +133,9 @@ async def test_chain_revision_over_http(
     # Главбух на шаге проверки: «Изменить» и «Поручить доработку» с выбором людей.
     card = await accountant.get(card_url)
     assert rtexts.EDIT in card.text and "data-revision-assign" in card.text
+    # Флага доработки нет: слова панели — те, что в подписанном положении о записках (§5.2).
+    assert f">{rtexts.ASSIGN}</button>" in card.text and rtexts.REWORK_HINT not in card.text
+    assert f">{texts.ACTION_RETURN}</button>" in card.text and rtexts.RETURN not in card.text
     assert rtexts.OTHER_PEOPLE in card.text and "Бота Бухгалтер" in card.text
     found = re.search(r"</span> · ([^<]+)</p>", card.text)
     assert found is not None
@@ -144,7 +148,7 @@ async def test_chain_revision_over_http(
     # Бухгалтер — его очередь: задание, «Готово — передать дальше» и кто следующий.
     card = await helper.get(card_url)
     assert "На доработке — Бота Бухгалтер" in card.text
-    assert "Дана Главбух поручил(а) вам доработку: Сверьте сумму" in card.text
+    assert "Дана Главбух просит доработать записку: Сверьте сумму" in card.text
     assert rtexts.HAND_ON in card.text and "Дальше — Айгуль Автор." in card.text
     assert "Допишите номер договора" in card.text  # чужое задание видно
 
@@ -161,8 +165,8 @@ async def test_chain_revision_over_http(
     edited = "Заказчик: ТОО «Банкет». Сумма сверена.\nКуда вернуть: на счёт."
     assert await _revised(helper, memo_id, _revise(1, edited, "120000")) == 200
     assert _bodies(fake_push, phones[author_id])[-2:] == [
+        f"В записку {number} внесены изменения. Ваша подпись осталась под первой редакцией",
         rtexts.PUSH_ASSIGNED.format(number=number),
-        rtexts.PUSH_CHANGED.format(number=number),
     ]
     card = await author.get(card_url)
     assert (
@@ -194,10 +198,15 @@ async def test_chain_revision_over_http(
     assert _shown(card) == 3
     assert await _confirmed(accountant, memo_id, {"kind": "sign", "revision": 3}) == "signing"
 
-    # Печать: изменения, «ред. k» у подписей, прежние редакции и строка о них.
+    # Печать: изменения, «ред. k» у подписей, прежние редакции — приложениями с подписями (§5.2).
     sheet = await author.get(f"{MEMOS}/{memo_id}/print")
     assert sheet.status_code == 200
-    assert rtexts.PREVIOUS_PAPER in sheet.text and rtexts.PAPER_TAIL in sheet.text
+    assert "Первая редакция от " in sheet.text and "Редакция 2 от " in sheet.text
+    assert "РЕДАКЦИЯ 1" in sheet.text and "РЕДАКЦИЯ 2" in sheet.text
+    assert rtexts.PAPER_TAIL in sheet.text
+    memo_sheet = sheet.text[: sheet.text.index("data-memo-files")]
+    for editor in ("правил(а) Айгуль Автор", "правил(а) Бота Бухгалтер"):  # кто внёс каждую
+        assert f"{editor} по поручению Дана Главбух" in memo_sheet
     assert "ред. 1" in sheet.text and "ред. 3" in sheet.text
     assert "<del>" in sheet.text and "Допишите номер договора" not in sheet.text
 

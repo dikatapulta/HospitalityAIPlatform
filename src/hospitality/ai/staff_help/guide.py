@@ -14,7 +14,8 @@
 (`TenantConfig.memos_enabled`), `memo_routes` — ещё и порядок денежной записки
 (`memo_routes_enabled`, spec 0117), `memo_payouts` — записки о выплатах
 (`memo_payout_routes_enabled`), `memo_banquets` — записки банкета (тот же флаг и заданные порядки
-банкета), `welcome` — Welcome-тренинг (`mentor_welcome_enabled`, spec 0118), `complaints` —
+банкета), `memo_revisions` — доработка любой записки (`memo_revisions_enabled`, spec 0095 §5.2),
+`welcome` — Welcome-тренинг (`mentor_welcome_enabled`, spec 0118), `complaints` —
 жалобы гостей (`complaints.enabled`, spec 0119), `push` — на деплойменте настроен пуш (иначе
 пункта «Уведомления» нет), `always` — всегда. Справку о выключенном разделе модель не видит.
 `pages` — ключи каталога, которые статья предлагает показать; каждый обязан быть в
@@ -46,6 +47,7 @@ class GuideSection(enum.StrEnum):
     MEMO_ROUTES = "memo_routes"
     MEMO_PAYOUTS = "memo_payouts"
     MEMO_BANQUETS = "memo_banquets"
+    MEMO_REVISIONS = "memo_revisions"
     PUSH = "push"
     WELCOME = "welcome"
     COMPLAINTS = "complaints"
@@ -116,6 +118,8 @@ def section_on(section: GuideSection, config: TenantConfig) -> bool:
                 and config.memo_payout_routes_enabled
                 and any(route.kind in BANQUET_KINDS for route in config.memo_routes)
             )
+        case GuideSection.MEMO_REVISIONS:
+            return config.memos_enabled and config.memo_revisions_enabled
         case GuideSection.PUSH:
             return web_push_or_none() is not None
         case GuideSection.WELCOME:

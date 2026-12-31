@@ -12,6 +12,10 @@
 `static/file_viewer.js`): маршрут с `?view=1`, причины — своими словами (`VIEW_NOTES`). Word
 и Excel там — упрощённым видом (#1911, `memos_office_view.py`): один лист с той же пометкой.
 
+Прежние редакции записки (spec 0095 §5.2, #1957) — тоже приложения: за файлами — лист каждой с
+подписями под ней, следом — её файлы, которых в записке уже нет. Лист собирает сервер тем же
+шаблоном, что и саму записку.
+
 Отметка живёт только на экране и печатной копии: файл, его сумма и подписанное содержимое не
 меняются. Тексты — записи founder-review PR задач #1879 и #1907.
 """
@@ -19,8 +23,10 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from typing import Any, Final
 
+from markupsafe import Markup
 from pydantic import BaseModel
 
 from hospitality.modules.memos import api as memos_api
@@ -45,6 +51,7 @@ from hospitality.shared.metrics import record_file_operation
 from hospitality.staff_portal import memos_office_view as office_texts
 from hospitality.staff_portal.memos_attachments import PDF_TYPE, kind_text, sheets_href
 from hospitality.staff_portal.memos_office_view import OfficeView
+from hospitality.staff_portal.rendering import render_page
 
 logger = get_logger(module=__name__)
 
@@ -53,6 +60,9 @@ MEMO_ONLY: Final = "Только записка"
 HINT: Final = (
     "Приложения печатаются за запиской, на каждом листе — её номер. Word и Excel печатаются "
     "отдельно: вместо них выйдет лист с номером."
+)
+EDITIONS_HINT: Final = (
+    "За ними — прежние редакции с подписями и файлами, которые из записки убрали."
 )
 PREPARING: Final = "Готовим приложения к печати: {done} из {total}…"
 READY: Final = (
@@ -63,6 +73,8 @@ FAILED: Final = (
     "с приложениями» ещё раз."
 )
 MARK: Final = "Приложение {position} к записке {number}"
+# Файл, убранный доработкой: место — в своей редакции, у нынешней под этим местом другой.
+MARK_EDITION: Final = "Приложение {position} к записке {number}, редакция {edition}"
 SHEET_OF: Final = "{mark} · лист {sheet} из {total}"
 _BY_HAND: Final = "откройте его с карточки записки и положите за этим листом."
 OFFICE_NOTE: Final = f"Файл {{kind}} печатается отдельно: {_BY_HAND}"
@@ -130,18 +142,37 @@ class AttachmentSheets(BaseModel):
         return self.model_dump_json(exclude_defaults=True)
 
 
-def print_block(staff: StaffContext, card: memos_api.MemoCard) -> dict[str, Any] | None:
-    """Кнопки и адреса листов по порядку «Приложений»; записка без вложений — None."""
-    if not card.attachments:
+def print_block(
+    staff: StaffContext, card: memos_api.MemoCard, editions: Mapping[int, dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Кнопки и части стопки по порядку «Приложений»: `href` — листы файла, `sheet` — готовый лист
+    прежней редакции (`editions`: номер — контекст листа), за ним её убранные файлы. Приложить
+    нечего — None."""
+    parts: list[dict[str, Any]] = [
+        {"href": sheets_href(staff, card.id, item.id)} for item in card.attachments
+    ]
+    printed = {item.id for item in card.attachments}
+    # Файл печатается один раз: убранный — за последней из редакций, где он был, как в архиве.
+    removed: dict[int, list[str]] = {number: [] for number in editions}
+    for revision in reversed(card.revisions[:-1]):
+        for item in revision.attachments:
+            if item.id not in printed:
+                printed.add(item.id)
+                removed[revision.number].append(sheets_href(staff, card.id, item.id))
+    for number, sheet in editions.items():
+        # Тот же шаблон с автоэкранированием, что у самой записки, — готовая разметка.
+        parts.append({"sheet": Markup(render_page("_memo_paper.html", **sheet))})  # noqa: S704
+        parts += [{"href": href} for href in removed[number]]
+    if not parts:
         return None
     return {
         "with_files": WITH_FILES,
         "memo_only": MEMO_ONLY,
-        "hint": HINT,
+        "hint": f"{HINT} {EDITIONS_HINT}" if editions else HINT,
         "preparing": PREPARING,
         "ready": READY,
         "failed": FAILED,
-        "sources": [sheets_href(staff, card.id, item.id) for item in card.attachments],
+        "parts": parts,
     }
 
 
@@ -153,6 +184,12 @@ async def attachment_sheets(
     operation = "view" if view else "print"
     meta = attachment.file.meta
     mark = MARK.format(position=attachment.position, number=attachment.memo_number)
+    if attachment.replaced_in is not None:
+        mark = MARK_EDITION.format(
+            position=attachment.position,
+            number=attachment.memo_number,
+            edition=attachment.replaced_in - 1,
+        )
     images: tuple[bytes, ...]
     if meta.content_type.startswith("image/"):
         images, image_type = (attachment.file.data,), meta.content_type

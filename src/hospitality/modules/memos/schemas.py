@@ -321,6 +321,9 @@ class MemoSummary(BaseModel):
     execution: ExecutionSummary | None = None
     # Сколько файлов приложено — скрепка в строке реестра (§5).
     attachments_count: int = 0
+    # Утверждающие, ещё не подтвердившие правку после своей подписи (spec 0095 §5.2): записка ждёт
+    # их; на доработке и у закрытой — пусто.
+    unapproved_ids: list[uuid.UUID] = []
 
 
 class ArchiveExportRead(ProofRead):

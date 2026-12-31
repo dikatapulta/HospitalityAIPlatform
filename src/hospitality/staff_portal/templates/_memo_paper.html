@@ -12,10 +12,10 @@
    (§6; memos_banquets.paper_rows): ячейки memo-paper-banquet — мероприятие и расчёт — проверка сверяет,
    строки об отказе по соседней записке, о замене и о закрытом мероприятии стоят вне их. С редакциями (spec 0095 §6; контекст revision — memos_revision_history.paper_block):
    в memo-paper-text — последняя редакция с <ins>/<del> (_memo_diff.html; удалённое проверка
-   не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей, «ПРЕЖНИЕ РЕДАКЦИИ»
-   (memo-paper-revisions — вне классов, которые читает проверка) и строка о них внизу. В архиве
-   прежние редакции — строки «Приложений» memo-paper-edition (их число проверка сверяет) и свои
-   листы этим же шаблоном (memos_print.edition_context, spec 0095 §5.2): «редакция k» в заголовке.
+   не читает, удалённый абзац — div memo-paper-gone), «ред. k» у подписей и строка о них внизу. Прежние
+   редакции — строки «Приложений» memo-paper-edition (их число проверка сверяет) и свои листы этим же
+   шаблоном (memos_print.edition_context, spec 0095 §5.2): «Приложение N к записке …» (edition_mark)
+   вверху, «редакция k» в заголовке; на странице печати — без memo-paper-running, номер там один.
    memo-paper-line — место для подписи рукой; memo-paper-compact — записка банкета: мероприятие с
    расчётом, согласующие и исполнение вместе — на одном листе.
    memo-paper-running — вид и номер записи внизу каждой печатной страницы (на экране скрыт). #}
@@ -26,6 +26,7 @@
 <span class="memo-paper-when">{{ line.when }}{% if line.method %}<small>{{ line.method }}</small>{% endif %}</span>
 {% endmacro %}
 <article class="memo-paper{% if banquet %} memo-paper-compact{% endif %}">
+  {% if edition_mark %}<p class="memo-paper-note">{{ edition_mark }}</p>{% endif %}
   <header class="memo-paper-head">
     {% if logo %}<img class="memo-paper-{{ logo.kind }}" src="{{ logo.url }}" alt="{{ tenant_name }}">{% endif %}
     {% if not logo or logo.kind == "sign" %}<span class="memo-paper-hotel">{{ tenant_name }}</span>{% endif %}
@@ -129,18 +130,7 @@
   </section>
   {% endif %}
   {% if status %}<p class="memo-paper-status">{{ status }}</p>{% endif %}
-  {% if revision and revision.previous %}
-  <section class="memo-paper-revisions">
-    <h2>{{ revision.previous_title }}</h2>
-    {% for item in revision.previous %}
-    <h3>{{ item.line }}</h3>
-    {% if item.method %}<p class="memo-paper-note">{{ item.method }}</p>{% endif %}
-    {% for paragraph in item.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
-    {% if item.fields %}<dl class="memo-paper-old-fields">{% for label, value in item.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
-    {% endfor %}
-  </section>
-  {% endif %}
   {% if revision %}<p class="memo-paper-note">{{ revision.tail }}</p>{% endif %}
   <footer class="memo-paper-footer">{{ footer }}</footer>
-  <p class="memo-paper-running" aria-hidden="true">{{ running }}</p>
+  {% if running %}<p class="memo-paper-running" aria-hidden="true">{{ running }}</p>{% endif %}
 </article>

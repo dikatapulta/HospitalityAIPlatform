@@ -171,9 +171,7 @@ def _pages(writer: _Writer, archive: memos_api.MonthArchive, sources: _Sources) 
             "tail": sources.tail,
             "printed_at": sources.built_at,
         }
-        sheet = memos_print.sheet_context(
-            memo, sources.people, sources.zone, attach_editions=True, **common
-        )
+        sheet = memos_print.sheet_context(memo, sources.people, sources.zone, **common)
         page = render_page("memo_archive_sheet.html", css=css, **sheet)
         add(f"{MEMOS_DIR}/{file_name(_number(memo))}", page.encode())
         for revision in memo.revisions[:-1]:  # прежняя редакция — приложением (spec 0095 §5.2)

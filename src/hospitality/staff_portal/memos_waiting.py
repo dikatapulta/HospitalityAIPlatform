@@ -18,6 +18,7 @@ from hospitality.platform.staff_auth import StaffContext
 from hospitality.shared.humanize import plural
 from hospitality.staff_portal import memos_execution_card
 from hospitality.staff_portal import memos_execution_texts as etexts
+from hospitality.staff_portal import memos_revision_texts as rtexts
 from hospitality.staff_portal import memos_texts as texts
 from hospitality.staff_portal.memos_people import Person, person_name
 
@@ -29,24 +30,30 @@ DIGEST_ONE: Final = "Вас ждёт 1 записка, уже {age}"
 DIGEST_MANY: Final = "Вас {verb} {count} {word}, самая старая — {age}"
 # «Напомнить» (§14.4).
 REMIND_SIGNERS: Final = "Ждёт подписи: {who} · {age}"
+REMIND_APPROVERS: Final = "Ждёт подтверждения изменений: {who} · {age}"  # spec 0095 §5.2
 REMIND_MY_ANSWER: Final = "Ждёт вашего ответа на вопрос: {who} · {age}"
 REMIND_AUTHOR: Final = "Ждёт ответа автора: {who} · {age}"
 REMIND_BUTTON: Final = "Напомнить"
 REMIND_DONE: Final = "Напомнили."
 REMIND_ALREADY: Final = "Уже напоминали сегодня в {time}"
 PUSH_REMIND_SIGN: Final = "Напоминание: {number} ждёт вашей подписи"
+PUSH_REMIND_APPROVE: Final = (
+    "Напоминание: {number} изменили после вашей подписи — посмотрите и подтвердите"
+)
 PUSH_REMIND_ANSWER: Final = "Напоминание: {number} ждёт вашего ответа"
 PUSH_REMIND_EXECUTE: Final = "Напоминание: {number} ждёт исполнения"  # spec 0117 §5
 
 
-def reminder_push(sent: memos_api.MemoReminder) -> str:
-    """Текст пуша «Напомнить» (§14.4): автору об ответе, бухгалтерии об исполнении, иначе — о
-    подписи."""
+def reminder_pushes(sent: memos_api.MemoReminder) -> list[tuple[list[uuid.UUID], str]]:
+    """Пуши «Напомнить» (§14.4), кому какой: автору об ответе, бухгалтерии об исполнении, иначе — о
+    подписи, а утверждающему — о правке после его подписи (spec 0095 §5.2)."""
     if sent.to_author:
         text = PUSH_REMIND_ANSWER
     else:
         text = PUSH_REMIND_EXECUTE if sent.to_execute else PUSH_REMIND_SIGN
-    return text.format(number=sent.number)
+    rest = [user_id for user_id in sent.user_ids if user_id not in sent.approver_ids]
+    pushes = ((rest, text), (sent.approver_ids, PUSH_REMIND_APPROVE))
+    return [(ids, body.format(number=sent.number)) for ids, body in pushes if ids]
 
 
 Entry = tuple[datetime, dict[str, Any]]
@@ -97,6 +104,19 @@ def _who(people: dict[uuid.UUID, Person], user_id: uuid.UUID) -> str:
     return person_name(people, user_id)
 
 
+def approval_notice(
+    memo: memos_api.MemoSummary, people: dict[uuid.UUID, Person], user_id: uuid.UUID
+) -> str | None:
+    """Строка списка у записки, которую исправили после подписи утверждающего (spec 0095 §5.2): ему
+    — «подтвердите», остальным — кого ждём; подтвердили все — None."""
+    if user_id in memo.unapproved_ids:
+        return rtexts.LIST_APPROVE
+    if not memo.unapproved_ids:
+        return None
+    who = ", ".join(_who(people, approver) for approver in memo.unapproved_ids)
+    return rtexts.LIST_AWAITING.format(who=who)
+
+
 def reminder(
     staff: StaffContext,
     card: memos_api.MemoCard,
@@ -105,10 +125,10 @@ def reminder(
     now: datetime,
 ) -> dict[str, Any] | None:
     """Строка «у кого записка стоит» и «Напомнить» (§14.4): автору на подписи — не подписавшие
-    этапа и кнопка; автору на вопросе — спросивший, без кнопки; спросившему — автор и кнопка;
-    автору согласованной денежной — люди открытого шага исполнения (spec 0117 §5), без кнопки,
-    если на шаге он один. Остальным — None. Право кнопки — подсказка: модуль проверяет его ещё
-    раз."""
+    этапа, не подтвердившие правку утверждающие и кнопка; автору на вопросе — спросивший, без
+    кнопки; спросившему — автор и кнопка; автору согласованной денежной — люди открытого шага
+    исполнения (spec 0117 §5), без кнопки, если на шаге он один. Остальным — None. Право кнопки —
+    подсказка: модуль проверяет его ещё раз."""
     me = staff.user_id
     is_author = card.author_id == me
     if is_author and (executing := memos_execution_card.waiting_on(card)) is not None:
@@ -130,8 +150,13 @@ def reminder(
             and row.stage == card.current_stage
             and row.response is None
         ]
-        text = REMIND_SIGNERS.format(
-            who=", ".join(_who(people, user_id) for user_id in waiting), age=age(since, now)
+        text = " · ".join(
+            line.format(who=", ".join(_who(people, user_id) for user_id in ids), age=age(at, now))
+            for line, ids, at in (
+                (REMIND_SIGNERS, waiting, since),
+                (REMIND_APPROVERS, card.unapproved_ids, _asked_at(card) or since),
+            )
+            if ids
         )
     elif card.status is memos_api.MemoStatus.QUESTION and question is not None and is_author:
         who = _who(people, question.asked_by_id)
@@ -141,6 +166,14 @@ def reminder(
     else:
         return None
     return _with_button(card, text, zone, now)
+
+
+def _asked_at(card: memos_api.MemoCard) -> datetime | None:
+    """С какого времени ждут утверждающих: с правки, а не с прихода записки на этап."""
+    return min(
+        (row.requested_at for row in card.approvals if row.user_id in card.unapproved_ids),
+        default=None,
+    )
 
 
 def _with_button(

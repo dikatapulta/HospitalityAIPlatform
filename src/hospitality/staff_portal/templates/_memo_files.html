@@ -1,19 +1,33 @@
 {# Строка вложения записки (spec 0077 §5.2, #1369) — черновик, карточка и клон <template> черновика.
    Контекст — file: memos_attachments.file_row (id, name, meta — «PDF, 2,3 МБ», href, view; у файла
    отправленной записки ещё sheets — адрес листов для окна просмотра, #1907, #1911); remove —
-   надпись «Убрать» (только черновик; там же галочка «загружен», #1743). Нажатие на имя открывает фото
+   надпись «Убрать» (черновик и форма новой редакции; там же галочка «загружен», #1743); file.tag —
+   пометка «добавлен», file.staged — файл ещё не сданной редакции [data-staged] (spec 0095 §5.2).
+   pending_row — файл, который ещё грузится: одна строка у черновика и формы редакции. Нажатие на имя открывает фото
    или скачивает документ окном _file_viewer.html (#1782): страница с этими строками подключает
    его сама. Контракт селекторов static/memo_attachments.js: [data-file] (data-id),
    [data-file-link] (data-file-view — вид из file.view), [data-file-meta], [data-file-remove]. #}
 {% macro file_row(file, remove=None) -%}
-<li class="memo-file" data-file data-id="{{ file.id }}">
+<li class="memo-file" data-file data-id="{{ file.id }}"{% if file.staged %} data-staged{% endif %}>
   {%- if remove %}
   <span class="memo-file-done" aria-hidden="true">✓</span>
   {%- endif %}
   <a href="{{ file.href }}" target="_blank" rel="noopener" data-file-link data-file-view="{{ file.view }}"{% if file.sheets %} data-sheets-href="{{ file.sheets }}"{% endif %}>{{ file.name }}</a>
   <span class="hint">· <span data-file-meta>{{ file.meta }}</span></span>
+  {%- if file.tag %}
+  <span class="badge">{{ file.tag }}</span>
+  {%- endif %}
   {%- if remove %}
   <button type="button" class="btn btn-ghost" data-file-remove>{{ remove }}</button>
   {%- endif %}
+</li>
+{%- endmacro %}
+{% macro pending_row(retry, remove) -%}
+<li class="memo-file" data-file-pending>
+  <span class="memo-file-spinner" data-pending-spinner aria-hidden="true"></span>
+  <span class="memo-file-name" data-pending-name></span>
+  <span class="hint" data-pending-state role="status"></span>
+  <button type="button" class="btn btn-ghost" data-pending-retry hidden>{{ retry }}</button>
+  <button type="button" class="btn btn-ghost" data-pending-remove>{{ remove }}</button>
 </li>
 {%- endmacro %}

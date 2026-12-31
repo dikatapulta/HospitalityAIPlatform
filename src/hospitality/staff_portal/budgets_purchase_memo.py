@@ -28,6 +28,7 @@ from hospitality.modules.memos import api as memos_api
 from hospitality.platform.config import TenantConfig
 from hospitality.platform.memo_config import PURCHASE_TEMPLATE_KEY
 from hospitality.platform.staff_auth import StaffContext
+from hospitality.shared.db import session_scope
 from hospitality.shared.errors import VALIDATION_ERROR_CODE, AppError
 from hospitality.staff_portal import budgets
 from hospitality.staff_portal.budgets_views import money
@@ -111,6 +112,15 @@ def refuse_purchase_template(config: TenantConfig, template_key: str | None) -> 
 async def keep_purchase_text(session: AsyncSession, memo_id: uuid.UUID) -> None:
     if await budgets_api.has_purchase(session, memo_id):
         raise only_form()
+
+
+async def is_purchase(card: memos_api.MemoCard) -> bool:
+    """Под запиской закупка: её заголовок и текст доработкой не правят (`keep_purchase_text`), форма
+    новой редакции показывает их только для чтения (spec 0095 §5.2)."""
+    if card.template_key != PURCHASE_TEMPLATE_KEY:
+        return False
+    async with session_scope() as session:
+        return await budgets_api.has_purchase(session, card.id)
 
 
 def copy_fields(staff: StaffContext) -> memos_api.CopyHook:

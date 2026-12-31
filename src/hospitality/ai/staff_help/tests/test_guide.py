@@ -60,6 +60,7 @@ def test_article_of_a_switched_off_section_is_not_shown() -> None:
     [
         ("memo_routes_enabled", "memo_execution"),
         ("memo_payout_routes_enabled", "memo_payouts"),
+        ("memo_revisions_enabled", "memo_revisions"),
     ],
 )
 def test_memo_route_articles_need_their_own_flags(flag: str, article: str) -> None:

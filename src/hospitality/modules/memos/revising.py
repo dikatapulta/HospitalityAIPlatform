@@ -304,13 +304,14 @@ async def complete_revision(
             again.edition.number,
             now,
         )
-        signed_before = [
-            user_id
-            for user_id in dict.fromkeys(
-                row.user_id for row in loaded.rows if row.response is SignatureResponse.SIGNED
-            )
-            if user_id != staff.user_id and user_id not in approvers
-        ]
+        # У кого подписей две (шаги 1 и 3 «Возврата депозита»), назовут последнюю: лист — по шагам.
+        signed_before = {
+            row.user_id: row.revision
+            for row in loaded.rows
+            if row.response is SignatureResponse.SIGNED
+            and row.user_id != staff.user_id
+            and row.user_id not in approvers
+        }
     logger.info(
         "memo_revision_saved",
         memo_id=str(memo_id),
@@ -324,7 +325,7 @@ async def complete_revision(
         number=again.edition.number,
         handed_to_id=handed_to,
         submitted_to_id=submitted_to,
-        signed_before_ids=signed_before,
+        signed_before=signed_before,
         # Цепочка ещё идёт — подтверждать рано: впереди следующая редакция.
         approver_ids=approvers if handed_to is None else [],
     )
