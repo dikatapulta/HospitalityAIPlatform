@@ -12,8 +12,8 @@
   [отчёт месяца](../founder-review/2026-12-31-pr1949-complaints-report.md); чат —
   [бот, вопрос после итога, фото](../founder-review/2026-12-31-pr1950-complaints-chat.md),
   [перевод и данные работника](../founder-review/2026-12-31-pr1950-complaint-translation-legal.md); форма —
-  [экран, тексты, пределы](../founder-review/2026-12-31-pr0000-complaint-form.md),
-  [политика 1.16 и согласие](../founder-review/2026-12-31-pr0000-complaint-form-legal.md);
+  [экран, тексты, пределы](../founder-review/2026-12-31-pr1953-complaint-form.md),
+  [политика 1.16 и согласие](../founder-review/2026-12-31-pr1953-complaint-form-legal.md);
   [ADR-039](../adr/ADR-039-complaint-without-checkin-code.md) — жалоба без кода заселения
 - **Опирается на:** [spec 0076](0076-guest-request-feedback.md) (модуль `feedback`),
   [spec 0045](0045-services-and-levels.md) §4 (лестница), [spec 0070](0070-guest-request-reminder.md)
@@ -310,7 +310,7 @@ passed your complaint to the person responsible for guests. Was the noise from t
 - **Компенсации в системе:** ни суммы, ни кнопки. Решает и предлагает человек, след — словами в мерах (P-9).
 - **Официальная претензия и книга жалоб:** журнал их не заменяет, порядок и сроки ответа — у отеля. Есть ли у отеля
   обязанность отвечать на претензию в срок и не станет ли ею запись в форме, **не прочитано** — до ответа форму у
-  отеля не включать ([запись](../founder-review/2026-12-31-pr0000-complaint-form-legal.md)).
+  отеля не включать ([запись](../founder-review/2026-12-31-pr1953-complaint-form-legal.md)).
 - **Отзывы площадок** — spec 0111. **Рейтинг сотрудников по жалобам** — как в spec 0076 §11.
 - **Кто на смене:** график система не знает; «не взяли» решает лестница по времени.
 - **Жалоба в одном сообщении с «да» на заявку** дела не заводит: ход подтверждения инструментов не видит.
