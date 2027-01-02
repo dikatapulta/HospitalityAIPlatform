@@ -509,5 +509,5 @@ docker compose -f docker-compose.staging.yml --env-file .env logs -f app
 
 Бэкапы Postgres и восстановление (в т.ч. «сервер потерян целиком») — Task 0019:
 [restore.md](restore.md). Smoke-приёмка после деплоя — `make smoke-staging`
-(tests/smoke/README.md); прогон платный — сессия запускает его только с «да»
-основателя ([CLAUDE.md](../../CLAUDE.md), «Правила работы»).
+(tests/smoke/README.md); прогон платный — сессия запускает его по правилу
+о платных прогонах ([CLAUDE.md](../../CLAUDE.md), «Правила работы»).

@@ -26,7 +26,7 @@ make check   # формат + линтер + границы импортов + �
 
 ```bash
 make dev       # поднять Postgres+pgvector, Redis и контейнер приложения (docker compose)
-make smoke     # бизнес-сценарии с живой моделью — платно, только с «да» основателя (CLAUDE.md, «Правила работы»; цена — spec 0019)
+make smoke     # бизнес-сценарии с живой моделью — платно, по правилу о платных прогонах (CLAUDE.md, «Правила работы»; цена — spec 0019)
 make dev-down  # остановить среду
 ```
 
@@ -67,4 +67,4 @@ src/hospitality/          # корневой пакет (имя "platform" бе�
 
 ## Статус
 
-Phase 0 (Walking Skeleton) закрыта 23.07.2026 — [PHASE0.md](PHASE0.md). Идёт **Gate B — предпилотное закаливание**: критерии — [PROJECT_EXECUTION_PLAN.md](PROJECT_EXECUTION_PLAN.md), раздел «Мост Phase 0 → Phase 1»; задачи — в issues майлстоуна «Пилот: первый отель». **Что делать следующим — [docs/QUEUE.md](docs/QUEUE.md)** или `make queue`: единственная очередь работ.
+Phase 0 (Walking Skeleton) закрыта 23.07.2026 — [PHASE0.md](PHASE0.md). Сейчас — **пилот**: гости живут на платформе с 30.09.2026; что с Gate B (предпилотным закаливанием) — [PROJECT_EXECUTION_PLAN.md](PROJECT_EXECUTION_PLAN.md), раздел «Мост Phase 0 → Phase 1»; задачи — в issues майлстоуна «Пилот: первый отель». **Что делать следующим — [docs/QUEUE.md](docs/QUEUE.md)** или `make queue`: единственная очередь работ.
